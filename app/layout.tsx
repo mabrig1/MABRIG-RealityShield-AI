@@ -16,7 +16,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>{children}<footer aria-label="MABRIG ecosystem" style={{padding:"1rem",textAlign:"center"}}><a href="https://www.mabrigkorie.org/cybersecurity">MABRIG cybersecurity ecosystem</a></footer></body>
     </html>
   );
 }
