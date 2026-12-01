@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import type { RealityAnalysis } from "../lib/types";
 
@@ -23,6 +23,10 @@ export default function HomePage() {
   const [error, setError] = useState("");
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+
+  useEffect(()=>{if(cameraOn&&videoRef.current&&streamRef.current){videoRef.current.srcObject=streamRef.current;void videoRef.current.play().catch(()=>setError("Camera playback unavailable."));}},[cameraOn]);
+  useEffect(()=>()=>{streamRef.current?.getTracks().forEach(track=>track.stop());},[]);
+  useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview);},[preview]);
 
   function stopCamera() {
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -50,6 +54,7 @@ export default function HomePage() {
   }
 
   function chooseFile(next: File) {
+    if(next.size>3*1024*1024){setError("File exceeds the 3 MB limit. Choose a smaller file.");return;}
     if (preview) URL.revokeObjectURL(preview);
     setFile(next);
     setUrl("");
@@ -62,8 +67,9 @@ export default function HomePage() {
     const video = videoRef.current;
     if (!video || !video.videoWidth) return;
     const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
+    const scale=Math.min(1,1280/Math.max(video.videoWidth,video.videoHeight));
+    canvas.width = Math.max(1,Math.round(video.videoWidth*scale));
+    canvas.height = Math.max(1,Math.round(video.videoHeight*scale));
     canvas.getContext("2d")?.drawImage(video, 0, 0);
     const blob = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob(resolve, "image/jpeg", 0.92),
