@@ -1,153 +1,38 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import { normalizeHiveResponse } from "../../../lib/hive";
+import { inspectMedia, inspectUrl, freeReview, ownerAllowed, MAX_MEDIA_BYTES, MAX_CLOUD_BYTES } from "../../../lib/free-review";
 import type { RealityAnalysis } from "../../../lib/types";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
-
-const DEFAULT_MAX_BYTES = 8 * 1024 * 1024;
-
-function maxUploadBytes() {
-  const configured = Number(process.env.MAX_UPLOAD_BYTES);
-  return Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_MAX_BYTES;
-}
-
-function localPreflight(file: File | null, url: string | null, id: string, sha256?: string): RealityAnalysis {
-  const signals = [
-    {
-      label: "Forensic provider",
-      score: null,
-      level: "info" as const,
-      detail: "No HIVE_API_KEY is configured, so no model-backed deepfake claim has been made.",
-    },
-    {
-      label: "Media intake",
-      score: null,
-      level: "info" as const,
-      detail: file
-        ? `Received ${file.type || "unknown MIME type"} media (${Math.round(file.size / 1024)} KB).`
-        : `Received public media URL: ${url ? "yes" : "no"}.`,
-    },
-  ];
-
-  if (sha256) {
-    signals.push({
-      label: "Evidence fingerprint",
-      score: null,
-      level: "info" as const,
-      detail: `SHA-256: ${sha256}`,
-    });
-  }
-
-  return {
-    id,
-    verdict: "inconclusive",
-    realityScore: null,
-    manipulationRisk: null,
-    aiGeneratedRisk: null,
-    deepfakeRisk: null,
-    sourceModel: null,
-    provenance: {
-      status: "unknown",
-      summary: "Provenance was not checked because no forensic provider is configured.",
-    },
-    provider: "local-preflight",
-    signals,
-    recommendation:
-      "Configure HIVE_API_KEY on the server to enable model-backed analysis. Until then, verify the media through an independent source before acting.",
-    sha256,
-    caveat:
-      "This preflight intentionally does not invent a fake/real probability. A media hash proves file identity, not authenticity.",
-  };
-}
-
-export async function POST(request: Request) {
-  const id = `RS-${randomUUID().slice(0, 8).toUpperCase()}`;
-
+export const runtime="nodejs";
+export const dynamic="force-dynamic";
+const json=(value:unknown,status=200)=>NextResponse.json(value,{status,headers:{"Cache-Control":"no-store"}});
+export async function POST(request:Request){
   try {
-    const form = await request.formData();
-    const mediaEntry = form.get("media");
-    const urlEntry = form.get("url");
-    const media = mediaEntry instanceof File && mediaEntry.size > 0 ? mediaEntry : null;
-    const mediaUrl = typeof urlEntry === "string" && urlEntry.trim() ? urlEntry.trim() : null;
-
-    if (!media && !mediaUrl) {
-      return NextResponse.json({ error: "Provide a media file or a public media URL." }, { status: 400 });
+    const length=Number(request.headers.get("content-length"));
+    if(Number.isFinite(length)&&length>MAX_MEDIA_BYTES+65536)return json({error:"Upload must be at most 3 MB."},413);
+    const form=await request.formData();
+    const entry=form.get("media"),url=form.get("url");
+    const media=entry instanceof File&&entry.size>0?entry:null;
+    const mediaUrl=typeof url==="string"&&url.trim()?url.trim():null;
+    if(Boolean(media)===Boolean(mediaUrl))return json({error:"Provide exactly one file or URL."},400);
+    if(media&&media.size>MAX_MEDIA_BYTES)return json({error:"Upload must be at most 3 MB."},413);
+    const result:RealityAnalysis={id:"RS-"+randomUUID().slice(0,8).toUpperCase(),verdict:"inconclusive",realityScore:null,manipulationRisk:null,aiGeneratedRisk:null,deepfakeRisk:null,sourceModel:null,provenance:{status:"unknown",summary:"Cryptographic provenance has not been verified."},provider:"local-preflight",signals:[],recommendation:"Verify the original source and independently confirm identity or payment requests before acting.",caveat:"Neither metadata, a file hash nor general-purpose AI vision proves authenticity. This app is not a validated deepfake detector."};
+    if(mediaUrl){
+      try{const check=inspectUrl(mediaUrl);result.signals.push({label:"URL syntax",score:null,level:"info",detail:check.hostname+". "+check.scope});for(const flag of check.flags)result.signals.push({label:"URL caution",score:null,level:"info",detail:flag});}catch{return json({error:"Enter a valid HTTPS URL without embedded credentials."},400)}
+      return json(result);
     }
-
-    if (media && media.size > maxUploadBytes()) {
-      return NextResponse.json(
-        {
-          error: `File is too large for this MVP route. Maximum is ${Math.round(maxUploadBytes() / 1024 / 1024)} MB. Use a public media URL for larger files.`,
-        },
-        { status: 413 },
-      );
-    }
-
-    let sha256: string | undefined;
-    if (media) {
-      const bytes = Buffer.from(await media.arrayBuffer());
-      sha256 = createHash("sha256").update(bytes).digest("hex");
-    }
-
-    const apiKey = process.env.HIVE_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json(localPreflight(media, mediaUrl, id, sha256), {
-        headers: { "Cache-Control": "no-store" },
-      });
-    }
-
-    const hiveForm = new FormData();
-    if (media) {
-      hiveForm.append("media", media, media.name || "realityshield-media");
-    } else if (mediaUrl) {
-      hiveForm.append("url", mediaUrl);
-    }
-
-    const apiUrl = process.env.HIVE_API_URL || "https://api.thehive.ai/api/v2/task/sync";
-    const response = await fetch(apiUrl, {
-      method: "POST",
-      headers: {
-        Authorization: `token ${apiKey}`,
-        Accept: "application/json",
-      },
-      body: hiveForm,
-      cache: "no-store",
-    });
-
-    const text = await response.text();
-    let payload: unknown;
-    try {
-      payload = JSON.parse(text);
-    } catch {
-      payload = { message: text };
-    }
-
-    if (!response.ok) {
-      return NextResponse.json(
-        {
-          error: "The configured forensic provider rejected the analysis request.",
-          providerStatus: response.status,
-          providerMessage:
-            payload && typeof payload === "object" && "message" in payload
-              ? String((payload as { message?: unknown }).message ?? "")
-              : undefined,
-        },
-        { status: 502 },
-      );
-    }
-
-    const normalized = normalizeHiveResponse(payload, id);
-    normalized.sha256 = sha256;
-    return NextResponse.json(normalized, {
-      headers: { "Cache-Control": "no-store" },
-    });
-  } catch (error) {
-    console.error("RealityShield analysis failed", error);
-    return NextResponse.json(
-      { error: "Analysis failed unexpectedly. Please try another file or media URL." },
-      { status: 500 },
-    );
-  }
+    const bytes=Buffer.from(await media!.arrayBuffer());
+    const e=inspectMedia(bytes);result.sha256=e.sha256;
+    result.signals.push({label:"File identity",score:null,level:"info",detail:e.bytes+" bytes; SHA-256 recorded."},{label:"Recognized image header",score:null,level:"info",detail:e.mime||"No supported image header recognized; audio/video are fingerprint-only."},{label:"Metadata markers",score:null,level:"info",detail:"EXIF marker "+(e.exifMarker?"observed":"not observed")+". C2PA/JUMBF byte marker "+(e.provenanceMarker?"observed":"not observed")+". Markers are not cryptographic proof."});
+    if(e.dimensions)result.signals.push({label:"PNG header dimensions",score:null,level:"info",detail:e.dimensions});
+    const requested=form.get("cloud")==="yes";
+    if(!requested){result.signals.push({label:"AI review",score:null,level:"info",detail:"Not requested. No external AI call was made."});return json(result)}
+    if(!ownerAllowed(form.get("ownerToken"),process.env.REALITYSHIELD_REVIEW_TOKEN)||!process.env.OPENROUTER_API_KEY){result.signals.push({label:"AI review",score:null,level:"info",detail:"Owner-authorized free vision is not available. Local evidence only."});return json(result)}
+    if(!e.mime||bytes.length>MAX_CLOUD_BYTES){result.signals.push({label:"AI review",score:null,level:"info",detail:"Cloud review requires a JPEG, PNG or WebP image up to 2 MB; local evidence retained."});return json(result)}
+    try{const review=await freeReview(bytes,process.env.OPENROUTER_API_KEY);
+      if(review.ok){result.provider="openrouter-free";result.signals.push({label:"Free visual review",score:null,level:"info",detail:review.text},{label:"Review model",score:null,level:"info",detail:review.model});}
+      else result.signals.push({label:"AI review",score:null,level:"info",detail:review.reason});
+    }catch{result.signals.push({label:"AI review",score:null,level:"info",detail:"Free provider timed out or was unavailable. No retry or paid fallback."});}
+    return json(result);
+  }catch{return json({error:"Could not process this request. Use a smaller supported file or HTTPS URL."},400)}
 }
