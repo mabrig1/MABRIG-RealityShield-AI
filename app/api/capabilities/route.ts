@@ -1,0 +1,3 @@
+import { NextResponse } from "next/server";
+export const dynamic="force-dynamic";
+export function GET(){return NextResponse.json({service:"RealityShield",policy:"free-only",externalModel:"openrouter/free",cloudReviewConfigured:Boolean(process.env.OPENROUTER_API_KEY&&process.env.REALITYSHIELD_REVIEW_TOKEN&&process.env.REALITYSHIELD_REVIEW_TOKEN.length>=24),cloudRequiresOwnerConsent:true,local:["SHA-256","file signature","PNG header dimensions","metadata markers","URL syntax"],maxUploadBytes:3145728,maxCloudBytes:2097152,limits:"No paid fallback; not a validated forensic detector."},{headers:{"Cache-Control":"no-store"}})}

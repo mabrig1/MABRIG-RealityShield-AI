@@ -21,7 +21,7 @@ export type RealityAnalysis = {
   deepfakeRisk: number | null;
   sourceModel: string | null;
   provenance: ProvenanceSignal;
-  provider: "hive" | "local-preflight";
+  provider: "hive" | "local-preflight" | "openrouter-free";
   signals: RiskSignal[];
   recommendation: string;
   sha256?: string;

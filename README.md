@@ -1,78 +1,20 @@
-# MABRIG RealityShield AI
+# MABRIG RealityShield AI — Free-only trust engine
 
-**Camera-first authenticity, deepfake, and impersonation defense.**
+Camera-first media literacy and evidence inspection. No paid AI calls, Hive calls, arbitrary URL fetching, face recognition, verified deepfake classifier or authenticity probabilities.
 
-> Point. Scan. Verify. Protect.
+## Capabilities
+- JPEG, PNG, WebP image header identification, PNG header dimensions, SHA-256, EXIF/C2PA/JUMBF marker presence (not cryptographic verification). Audio/video are hash-only.
+- URL syntax and hostname review, never external URL fetch or reputation lookup.
+- Optional one-call vision-language review through the fixed OpenRouter `openrouter/free` route. Zero price ceilings, privacy-oriented provider routing, 350 output-token limit, 18-second timeout, no application retry or paid fallback. Model output is unverified commentary, never a fake/real score.
+- Downloadable JSON evidence record; no application database or media retention.
+- API endpoints: POST /api/analyze (multipart file or URL), POST /api/url-check (JSON url), GET /api/capabilities (non-secret configuration status).
+- Maximum 3 MB upload, 2 MB optional vision input. The hosting provider may impose tighter limits.
 
-RealityShield is a mobile-first trust layer for suspicious images, short video, captured screens, and public media URLs. It intentionally treats detector output as probabilistic evidence rather than absolute proof.
+## Vercel configuration
+Keep OPENROUTER_API_KEY server-side. Set REALITYSHIELD_REVIEW_TOKEN to at least 24 random characters; only the owner should know it. Cloud review requires both variables, explicit checkbox consent, and the token on each request. No token stored in local storage. Without these, local evidence remains available. Re-deploy after adding environment variables. RESEND_API_KEY is unused. HIVE_API_KEY is not called by the analysis route. Consider a dedicated OpenRouter key with zero spending limit as an additional safeguard; verify account-level settings directly. Free OpenRouter capacity and provider privacy-compatible availability may vary; failure remains inconclusive. Hosting, bandwidth and infrastructure charges are distinct from model costs.
 
-## MVP features
+## Verify
+Node 22: npm install; node --experimental-strip-types --test tests/free-review.test.mjs; npm run typecheck; npm run build.
+The unit suite mocks OpenRouter; no real inference or model-quality benchmark is claimed.
 
-- **Reality Lens** — open the phone camera, point at another screen, capture a frame, and scan it.
-- **Upload & URL analysis** — analyze local media or a public media URL.
-- **Model-backed deepfake / AI-generation analysis** — server-side Hive adapter when `HIVE_API_KEY` is configured.
-- **Honest fallback** — if no forensic provider is configured, the app returns `Inconclusive` rather than fabricating a score.
-- **Evidence fingerprinting** — SHA-256 hash for uploaded/captured media.
-- **Provenance signal** — surfaces C2PA-related metadata observed in the provider response.
-- **Experimental pixel-anomaly overlay** — local contrast/edge visualization for images. This is explicitly not represented as a deepfake-localization heatmap.
-- **Action guidance** — high-risk results tell users to independently verify identity before sending money, credentials, or acting on urgent claims.
-
-## Stack
-
-- Next.js App Router
-- React + TypeScript
-- Server Route Handler for forensic-provider-calls
-- Hive V2 sync adapter
-- Browser MediaDevices API for camera capture
-- No client-side secret keys
-
-## Run locally
-
-```bash
-npm install
-cp .env.example .env.local
-npm run dev
-```
-
-Open `http://localhost:3000`.
-
-## Enable model-backed detection
-
-Create/configure a Hive model-only project for AI-generated image/video and deepfake detection and add its token:
-
-```bash
-HIVE_API_KEY=your_server_side_token
-```
-
-Do not expose the key with a `NEXT_PUBLIC_` prefix.
-
-The server submits either the uploaded `media` binary or the public `url` to Hive's V2 synchronous task endpoint and normalizes observed `ai_generated`, `deepfake`, generator-source, and C2PA-related signals into a RealityShield result.
-
-## Deploy to Vercel
-
-1. Import this GitHub repository into Vercel.
-2. Add `HIVE_API_KEY` as a server-side Environment Variable.
-3. Optionally set `MAX_UPLOAD_BYTES` and `HIVE_API_URL`.
-4. Deploy.
-
-For large video in production, use direct object-storage uploads (for example Cloudflare R2) and submit signed media URLs to the forensic provider rather than proxying large files through the Next.js function.
-
-## Detection policy
-
-RealityShield never equates **"no signal detected"** with **"proven authentic"**. Compression, screen recapture, cropping, filters, re-encoding, unseen generation models, and adversarial techniques can reduce detector reliability. C2PA credential presence should also be interpreted as provenance information, not as proof that the media's claim or surrounding caption is true.
-
-## Production roadmap
-
-1. Direct-to-R2 signed uploads and async video jobs.
-2. Second independent visual detector and ensemble risk fusion.
-3. Dedicated synthetic-audio / voice-clone detector.
-4. Native C2PA verification and signer-chain details.
-5. Context verification: reverse media search, earliest-source timeline, caption/date/location checks.
-6. LiveCall Shield: active liveness challenges and identity verification workflow.
-7. WhatsApp/share-sheet intake via Android/iOS wrapper.
-8. Signed PDF/JSON forensic evidence reports.
-9. Organization policies, analyst review queue, audit trail, and API keys.
-
-## Brand
-
-**MABRIG RealityShield AI** — a MABRIG Technologies product.
+For independent context verification use trusted original sources, public fact-checking portals or reverse-image search manually. Never submit sensitive media to an external service without permission.
